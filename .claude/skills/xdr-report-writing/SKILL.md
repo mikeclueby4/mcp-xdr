@@ -29,6 +29,7 @@ Generally follow what you can infer from the user's request, but good tips are:
 
 When you have finalized:
 1. Check that you didn't assume something about things starting/ending based on the query window (oops)
+1. If a control period or counter-example contradicts the leading hypothesis, demote it in the **Summary** ("unconfirmed"/"weakened"), not only in a sub-bullet
 2. CLEARLY state in the your response which time periods are covered, to give the user a chance to catch an "oops, we should have looked at a different period"
 3. You may suggest that the user edit `${CLAUDE_SKILL_DIR}/../xdr/tenant.local.md` to clarify open questions about the tenant/environment (hostnames, apps, nets, etc) for future reports and investigations. 
 

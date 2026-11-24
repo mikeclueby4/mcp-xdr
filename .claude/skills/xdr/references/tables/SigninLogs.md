@@ -50,6 +50,15 @@ Same for `ConditionalAccessPolicies_dynamic/_string`. Querying `SigninLogs` alon
 | `SessionId` | Session grouping |
 | `IsThroughGlobalSecureAccess` | Global Secure Access path indicator |
 
+## AuthenticationDetails — MFA forensics
+
+- Keep **step order** (`strcat_array(make_list(...), " > ")`); `make_set` across a sign-in loses which step preceded the failure.
+- `Passwordless phone sign-in` succeeded → blank-method "MFA required in Azure AD" → `50074` = CA authentication strength doesn't accept phone sign-in; `password,*` combinations now unreachable. See `investigations/mfa-method-troubleshooting.md`.
+- Blank method = prompt not completed; which prompt was shown is unknowable from logs.
+- Interrupted sign-ins: `TimeGenerated` lags `authenticationStepDateTime` by up to ~50 min; one flow can emit several rows with one `CorrelationId` — dedupe before counting attempts.
+- `50133` right after security-info edits, with no password-change audit event: session invalidated by credential change (observed once, unverified).
+- `mv-apply ca = ConditionalAccessPolicies on (where tostring(ca.id) == "<id>" …)` drops rows where the policy isn't listed — use `mv-expand` + filter if you need them.
+
 ## ResultType — common codes
 
 `"0"` = success. Common failure codes: `50053` (account locked / malicious IP block), `50126` (wrong password), `50074` (MFA required), `50076` (MFA needed), `70044` (session expired), `70043` (refresh token invalid due to CA sign-in frequency — high-volume normal churn), `53003` (blocked by CA), `50097` (device authentication required — normal on unregistered devices), `70008` (expired refresh token/auth code), `50089` (flow token expired).

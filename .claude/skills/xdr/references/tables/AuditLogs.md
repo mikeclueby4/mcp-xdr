@@ -204,10 +204,32 @@ AAGUID identifies the provider. Names per community list (`passkeydeveloper/pass
 | `fbfc3007-154e-4ecc-8c0b-6e020557d7bd` | Apple Passwords (iCloud Keychain) |
 | `ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4` | Google Password Manager |
 | `08987058-cadc-4b81-b6e1-30de50dcbe96`, `6028b017-b1d4-4c02-b4b3-afcdafc96bb2`, `9ddd1817-af5a-4672-a2b9-3e3dd95000a9` | Windows Hello |
+| `90a3ccdf-635c-4729-a248-9b709135078f` | Microsoft Authenticator iOS (device-bound) |
+| `de1e552d-db1d-4423-a619-566b625cdc84` | Microsoft Authenticator Android (device-bound) |
 
-Investigation: a synced iCloud Keychain passkey registered on a Mac also syncs to the user's iPhone (same Apple ID, Keychain on), so iOS may offer it in Entra sign-in sheets there even if sign-in logs never show it used on the phone.
+**AAGUID = provider, never device or location.** A synced iCloud Keychain passkey registered on a Mac reaches an iPhone only if both use the same Apple account with Keychain on — work Mac + private-Apple-ID phone is common. Prove presence on the device before hypothesising "iOS offers the synced passkey".
 
 Sign-in side: `SigninLogs.AuthenticationDetails[].authenticationMethod` shows `Passkey (synced)` / `Passkey (device-bound)`, derived from the registration's `PasskeyType`.
+
+---
+
+## Authenticator registrations — `StrongAuthenticationPhoneAppDetail`
+
+`Update user` by `Azure MFA StrongAuthenticationService`, `modifiedProperties[displayName == "StrongAuthenticationPhoneAppDetail"]`. Old/new values are **double-encoded** JSON arrays (`todynamic(tostring(todynamic(tostring(mp.newValue))[0]))`; or `extract_all(@'(\{[^{}]*<id>[^{}]*\})', tostring(mp.newValue))`). One entry per Authenticator/OATH registration:
+
+| Field | Meaning |
+|---|---|
+| `Id` | = Graph `microsoftAuthenticatorAuthenticationMethod` id (delete target) |
+| `PhoneAppVersion`, `DeviceName` | `NO_PHONE_APP_VERSION`/`NO_DEVICE` = software OATH |
+| `DeviceToken` | APNs/FCM token; same token on deleted + new entry = same app install re-registered |
+| `DeviceTag` / `DeviceId` | `iOS` + real Entra device id vs `SoftwareTokenActivated` + `0000…` |
+| `LastAuthenticatedTimestamp` | Changes on every approval → frequent rows that are **churn, not re-registration**. Diff a specific `Id` before reading meaning into a timing match |
+
+- `User deleted security info` `ResultReason` uses legacy names ("Authenticator App with Notification and Code") ≠ UI row labels; map via the companion row's `MsGraphPhoneAppDetail.id`.
+- `User started security info registration` → `clientError` "A system error has occurred" can coexist with a committed registration — check for the resulting entry.
+- `SearchableDeviceKey`: `Usage=NGC` = phone sign-in or WHfB key per `DeviceId`, with `CreationTime` (dates when phone sign-in was set up on that device); `Usage=FIDO` = passkeys.
+- `Authentication Strength Policy Update`: `modifiedProperties` showed only `DisplayName`/`Id`/`Description` (identical) — combination changes not visible. Export the strength JSON instead; check `SigninLogs.ConditionalAccessPolicies[].result` to see whether policies using it ever evaluate for the user.
+- My Sign-ins page-load noise: `Settings_GetSettingsAsync`, `Approval_GetAll` — filter out.
 
 ---
 
