@@ -96,6 +96,8 @@ let Recent   = TableA | where TimeGenerated > ago(3d);
 Baseline | union Recent
 ```
 
+**Sentinel `union` type conflict → column renamed.** If unioned tables type a column differently (e.g. `dynamic` vs `string`), the bare name vanishes and becomes `<Col>_dynamic` / `<Col>_string` (`SEM0100: Failed to resolve scalar expression`). Read with `parse_json(coalesce(tostring(column_ifexists("<Col>_dynamic","")), tostring(column_ifexists("<Col>_string",""))))`.
+
 For before/after comparisons the `evaluate pivot()` pattern is often *cleaner* than a join, but it is not required:
 ```kql
 // Alternative pivot approach (cleaner for ratio analysis):

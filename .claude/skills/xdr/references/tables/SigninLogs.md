@@ -11,24 +11,27 @@ Sentinel tables via `run_sentinel_query`. Use `TimeGenerated` (not `Timestamp`).
 | `LocationDetails` | `dynamic` | `string` |
 | `DeviceDetail` | `dynamic` | `string` |
 
-After `union`, the merged columns are ambiguous and direct property access fails:
+After `union`, Log Analytics **splits each type-conflicting column** into `<Col>_dynamic` and `<Col>_string`; the bare name no longer exists (applies to `DeviceDetail`, `LocationDetails`, `ConditionalAccessPolicies`):
 ```
-SEM0100: 'project' operator: Failed to resolve scalar expression named 'LocationDetails'
+SEM0100: 'extend' operator: Failed to resolve scalar expression named 'DeviceDetail'
 ```
 
-**Fix:** always wrap in `tostring()` before `parse_json()` — safe regardless of whether the input is dynamic or string:
+**Fix:** coalesce the two split columns (`column_ifexists` keeps it working if only one variant is present):
 
 ```kql
 union SigninLogs, AADNonInteractiveUserSignInLogs
 | where TimeGenerated > ago(1d)
-| project
-    TimeGenerated, UserPrincipalName, AppDisplayName, ResultType, IPAddress,
-    Country  = tostring(parse_json(tostring(LocationDetails)).countryOrRegion),
-    City     = tostring(parse_json(tostring(LocationDetails)).city),
-    OS       = tostring(parse_json(tostring(DeviceDetail)).operatingSystem),
-    DeviceId = tostring(parse_json(tostring(DeviceDetail)).deviceId),
-    Browser  = tostring(parse_json(tostring(DeviceDetail)).browser)
+| extend dd = parse_json(coalesce(tostring(column_ifexists("DeviceDetail_dynamic", "")), tostring(column_ifexists("DeviceDetail_string", ""))))
+| extend ld = parse_json(coalesce(tostring(column_ifexists("LocationDetails_dynamic", "")), tostring(column_ifexists("LocationDetails_string", ""))))
+| project TimeGenerated, UserPrincipalName, AppDisplayName, ResultType, IPAddress,
+    Country = tostring(ld.countryOrRegion), City = tostring(ld.city),
+    OS = tostring(dd.operatingSystem), DeviceId = tostring(dd.deviceId), Browser = tostring(dd.browser)
 ```
+Same for `ConditionalAccessPolicies_dynamic/_string`. Querying `SigninLogs` alone has no split: `DeviceDetail`, `LocationDetails`, `ConditionalAccessPolicies` are plain dynamic.
+
+## SigninLogs-alone type quirk
+
+`AuthenticationDetails` is **string** (even in SigninLogs): `mv-expand a = AuthenticationDetails` fails with `SEM0447: expanded expression expected to have dynamic type`. Use `mv-expand a = parse_json(tostring(AuthenticationDetails))`. `ConditionalAccessPolicies` and `DeviceDetail` are dynamic and can be mv-expanded / dotted directly.
 
 ## Key columns
 
@@ -40,8 +43,8 @@ union SigninLogs, AADNonInteractiveUserSignInLogs
 | `AppDisplayName` | Application name |
 | `LocationDetails` | JSON: `city`, `state`, `countryOrRegion`, `geoCoordinates` |
 | `DeviceDetail` | JSON: `deviceId`, `displayName`, `operatingSystem`, `browser`, `isCompliant`, `isManaged`, `trustType` |
-| `ConditionalAccessPolicies` | `dynamic` in SigninLogs, `string` in AADNonInteractiveUserSignInLogs — same `tostring()` pattern applies |
-| `AuthenticationDetails` | JSON array of auth steps |
+| `ConditionalAccessPolicies` | `dynamic` in SigninLogs, `string` in AADNonInteractiveUserSignInLogs — split after union (see above). `enforcedGrantControls` is empty for policies using authentication strength |
+| `AuthenticationDetails` | String-typed JSON array of auth steps (needs `parse_json(tostring())`). Failed MFA step with blank `authenticationMethod` + `authenticationStepResultDetail = "MFA required in Azure AD"` = user never completed/reached a method (abandoned at picker), not a rejected credential |
 | `IsInteractive` | `bool` — `true` for interactive sign-ins only (SigninLogs always true; AADNonInteractive always false) |
 | `UniqueTokenIdentifier` | Token ID for cross-table correlation |
 | `SessionId` | Session grouping |
@@ -49,7 +52,11 @@ union SigninLogs, AADNonInteractiveUserSignInLogs
 
 ## ResultType — common codes
 
-`"0"` = success. Common failure codes: `50053` (account locked / malicious IP block), `50126` (wrong password), `50074` (MFA required), `50076` (MFA needed), `70044` (session expired).
+`"0"` = success. Common failure codes: `50053` (account locked / malicious IP block), `50126` (wrong password), `50074` (MFA required), `50076` (MFA needed), `70044` (session expired), `70043` (refresh token invalid due to CA sign-in frequency — high-volume normal churn), `53003` (blocked by CA), `50097` (device authentication required — normal on unregistered devices), `70008` (expired refresh token/auth code), `50089` (flow token expired).
+
+## DeviceDetail OS version caveat
+
+iOS `DeviceDetail.operatingSystem` can show a frozen Safari-UA version (e.g. `Ios 18.7`) for browser/webview sign-ins, while broker/app sign-ins from the same phone show the real version (e.g. `Ios 27.x`). Browser rows may also lack `deviceId`. Don't infer OS version/EOL from browser rows alone.
 
 ## AADNonInteractiveUserSignInLogs-only columns
 
