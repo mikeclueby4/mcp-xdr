@@ -175,6 +175,42 @@ AuditLogs
 
 ---
 
+## Passkey / FIDO2 registration (filter on `OperationName` + `ResultReason`)
+
+One registration emits several rows:
+
+| OperationName | ResultReason / notes |
+|---|---|
+| `Get passkey creation options` | `AdditionalDetails.InitiatedFrom` = app (e.g. My Apps / My Sign-ins) |
+| `User started security info registration` | "User started the registration for Passkey" |
+| `User registered security info` | `ResultReason = "User registered Passkey"` (AdditionalDetails only, no detail) |
+| `User registered security info` | `ResultReason = "User registered Fido2 Authentication Method"` — carries the details |
+
+Started / creation-options row with no following "registered" row = abandoned registration.
+
+The Fido2 row's `TargetResources[0].modifiedProperties` holds `Fido2AuthenticationMethod.*`: `Id`, `DisplayName` (user-chosen), `CreatedDateTime`, `Model`, `AaGuid`, `AttestationLevel` (e.g. `NotAttested`), `AttestationCertificates`, `PasskeyType` (`Synced` / device-bound), `PublicKeyCredential` (masked `****`).
+
+```kql
+AuditLogs
+| where ResultReason == "User registered Fido2 Authentication Method"
+| mv-expand m = TargetResources[0].modifiedProperties
+| project TimeGenerated, Prop = tostring(m.displayName), New = tostring(m.newValue)
+```
+
+AAGUID identifies the provider. Names per community list (`passkeydeveloper/passkey-authenticator-aaguids`, `aaguid.json`):
+
+| AAGUID | Provider |
+|---|---|
+| `fbfc3007-154e-4ecc-8c0b-6e020557d7bd` | Apple Passwords (iCloud Keychain) |
+| `ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4` | Google Password Manager |
+| `08987058-cadc-4b81-b6e1-30de50dcbe96`, `6028b017-b1d4-4c02-b4b3-afcdafc96bb2`, `9ddd1817-af5a-4672-a2b9-3e3dd95000a9` | Windows Hello |
+
+Investigation: a synced iCloud Keychain passkey registered on a Mac also syncs to the user's iPhone (same Apple ID, Keychain on), so iOS may offer it in Entra sign-in sheets there even if sign-in logs never show it used on the phone.
+
+Sign-in side: `SigninLogs.AuthenticationDetails[].authenticationMethod` shows `Passkey (synced)` / `Passkey (device-bound)`, derived from the registration's `PasskeyType`.
+
+---
+
 ## PIM role activation operation names (quick filter reference)
 
 ```kql
