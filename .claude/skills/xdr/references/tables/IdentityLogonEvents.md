@@ -74,6 +74,8 @@ Blank on `LogonSuccess`. On `LogonFailed`, mix of short AD codes and long cloud 
 | `ActionTypeInner` | Fine-grained type: `failedlogon`, `resourceaccess`, `credentialsvalidation`, `interactivelogon`, `remotedesktop` |
 | `KerberosType` | `KerberosAs` (auth service) or `KerberosTgs` (ticket-granting service) |
 | `KdcOptions` | KDC flags string (e.g. `"renewableok, canonicalize, renewable, forwardable"`) |
+| `ErrorText` | Kerberos error on failed rows, e.g. `clientprincipalunknown` (= KDC_ERR_C_PRINCIPAL_UNKNOWN, surfaces as `FailureReason=UnknownUser`). Repeated `KerberosAs` failures for `<host>$` with this error → **orphaned device**: AD computer object deleted but machine still booting on the network (often still MDE-onboarded). |
+| `Count` | Aggregated attempt count folded into one row (MDI dedups bursts) |
 | `Spns` | Target SPNs (e.g. `"krbtgt/DOMAIN"`, `"ldap,cifs"`) |
 | `EncryptionType` | e.g. `"aes256ctshmacsha196"` |
 | `RequestTicketHash` / `ResponseTicketHash` | Kerberos ticket hashes for TGS rows |
