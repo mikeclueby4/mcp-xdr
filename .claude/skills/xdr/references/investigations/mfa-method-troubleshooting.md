@@ -33,6 +33,14 @@ SigninLogs
 ```
 (`mv-apply … where` drops rows where the policy isn't listed — intended here.)
 
+## Noise: ROPC password-check clients (Jamf Connect / Self Service+)
+
+Mac users: `AppDisplayName == "Jamf Connect"`, `AuthenticationProtocol == "ropc"`, resource Microsoft Graph, UA `Self Service+/… CFNetwork/macOS … Darwin/…` → `50076` "Password > MFA required" ~hourly per user under any MFA-on-All-resources policy. Background local↔Entra password check; ROPC can't do MFA. **Filter out before triaging Mac MFA failures** (can outnumber real failures >20:1).
+- Password step succeeds → local and Entra passwords match. `50126` from this client = local password out of sync (not spray, unless IP/ASN says otherwise).
+- Does **not** affect Jamf Pro check-in/inventory/MDM (device certs + APNs). Disprove "policies not pulling" via `DeviceProcessEvents` `jamf policy` runs, not `DeviceNetworkEvents` (macOS `RemoteUrl` often blank).
+- Never "fix" by excluding the Graph-requesting app from MFA CA → MFA-free Graph token for anyone with a password. Preferred: macOS Platform SSO (Secure Enclave key) via MDM, then drop the client's ROPC settings. Workaround if ROPC must stay: private custom-API scope, exclude only that resource.
+- Platform SSO's **Platform Credential** satisfies the strength combination "Windows Hello For Business / Platform Credential" and works as a browser passkey (AAGUID `7FD635B3-2EF9-4542-8D9D-164F2C771EFC`) → also gives Macs a local method for strict strengths.
+
 ## Query sequence
 
 1. Daily success/fail per device for the user, 30d (`DeviceDetail.deviceId`, OS). Onset = first bad day *inside* the window; check alignment with a `70043` wave (SIF expiry). Browser and app flows can break on different days — split by `ClientAppUsed`.

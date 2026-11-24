@@ -59,6 +59,10 @@ Same for `ConditionalAccessPolicies_dynamic/_string`. Querying `SigninLogs` alon
 - `50133` right after security-info edits, with no password-change audit event: session invalidated by credential change (observed once, unverified).
 - `mv-apply ca = ConditionalAccessPolicies on (where tostring(ca.id) == "<id>" …)` drops rows where the policy isn't listed — use `mv-expand` + filter if you need them.
 
+## Identifying the real client
+
+`AppDisplayName` = app registration, not the client binary. Use `UserAgent` + `AuthenticationProtocol` (`ropc`, `deviceCode`, `none`, …). Example: `AppDisplayName "Jamf Connect"` + `ropc` + UA `Self Service+/…` = Jamf Self Service+ background password check → constant `50076` under MFA CA (noise; see `investigations/mfa-method-troubleshooting.md`). `50126` from it = local password out of sync.
+
 ## ResultType — common codes
 
 `"0"` = success. Common failure codes: `50053` (account locked / malicious IP block), `50126` (wrong password), `50074` (MFA required), `50076` (MFA needed), `70044` (session expired), `70043` (refresh token invalid due to CA sign-in frequency — high-volume normal churn), `53003` (blocked by CA), `50097` (device authentication required — normal on unregistered devices), `70008` (expired refresh token/auth code), `50089` (flow token expired).
