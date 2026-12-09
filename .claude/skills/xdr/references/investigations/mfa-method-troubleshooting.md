@@ -17,10 +17,12 @@ Tables: `SigninLogs` (interactive; `AuthenticationDetails`, `ConditionalAccessPo
 
 `AuthenticationDetails` in step order: `Passwordless phone sign-in` / `succeeded=true` / "User approved" → step with blank `authenticationMethod`, "MFA required in Azure AD" → `ResultType 50074`.
 
-- Phone sign-in replaced the password, so `password,microsoftAuthenticatorPush` (and other `password,*`) combinations are unreachable. If the custom strength lacks `microsoftAuthenticatorPasswordless`, only `fido2` / WHfB / CBA can finish.
+- Phone sign-in replaced the password, so `password,microsoftAuthenticatorPush` (and other `password,*`) combinations are unreachable. If the custom strength lacks `microsoftAuthenticatorPasswordless`, only a passkey (`fido2`) step-up (or CBA, if enabled) can finish mid-flow. WHfB is not offered after primary authentication: the user must restart and pick it under **Sign-in options** (Learn: troubleshoot-authentication-strengths). That's why Windows users with Hello keys still hit `50074`.
 - Device with a usable passkey → next step `Passkey (synced|device-bound)` → success. Device without → dead end. Same user "works on Mac, fails on iPhone".
 - Built-in MFA strength includes phone sign-in; custom strengths only if ticked.
-- Fix: Authenticator mode `push` for the group (Authentication methods policy), or add phone sign-in to the strength. User-level: remove the passwordless capability, or register a passkey usable on that device.
+- Variant: phone sign-in approved → `Previously satisfied` → `53003` (blocked, not prompted). Fits Learn's "no allowed method the user can register and use → blocked"; plausible for users with no passkey/WHfB/CBA, not proven.
+- General rule: **enabled/registered ≠ allowed by the strength**, both directions. Enabled-but-not-in-strength first factor = trap (above). Registered-but-not-in-strength = useless (e.g. passkey under a custom strength without FIDO2; Authenticator Lite push under an "Authenticator push" strength, per Q&A).
+- Fix: Authenticator mode `push` for the group (Authentication methods policy), or add phone sign-in to the strength. User-level: **turn off phone sign-in inside the Authenticator app** (work account settings) — push keeps working. **Not** via Security info: deleting the "Passwordless sign-in" row was observed to delete the whole Authenticator registration, push included. Or register a passkey usable on that device.
 
 ```kql
 SigninLogs
@@ -47,12 +49,14 @@ Mac users: `AppDisplayName == "Jamf Connect"`, `AuthenticationProtocol == "ropc"
 2. Failures: expand `AuthenticationDetails` **keeping step order** (`strcat_array(make_list(...), " > ")`), classify: blank-method MFA step / named method failed / `53003`. The step *before* the blank one shows which combination path the user was on. Dedupe on `CorrelationId`; time by `authenticationStepDateTime`.
 3. `ConditionalAccessPolicies[].result` per policy — which policies actually evaluated (a policy edit N days before onset is irrelevant if the policy never evaluates for the user).
 4. `AuditLogs` 90d for the user: `StrongAuthenticationPhoneAppDetail` diffs → table of Authenticator registrations; FIDO2 rows → AAGUID → provider; `SearchableDeviceKey` → NGC (phone sign-in / WHfB) and FIDO keys with creation dates.
-5. Matrix: **registered methods × usable on the failing device × allowed by strength**. Suspects = methods offered first (system-preferred / last-used) that the device can't complete or the strength won't accept.
-6. Peer cohort: same policy + OS + method mix; who recovered, with which method.
+5. Matrix: **registered methods × usable on the failing client × allowed by strength**. Suspects = methods offered first (system-preferred / last-used) that the client can't complete or the strength won't accept. **Severity is per client (OS + browser/app), not per user**: the same trap is an outage where no allowed method is reachable, friction where one is (double prompt), and can fail in only one browser (synced passkey lives in another browser's password manager).
+6. Recovery: for each failure, the next success on the same OS within N min (e.g. 30) and its method. No recovery = outage; quick recovery = nuisance; the recovering method shows the user's own workaround.
+7. Peer cohort: same policy + OS + method mix; who recovered, with which method.
+8. **State the scope of every count.** Filtering by `ConditionalAccessPolicies` policy id vs by method gives different numbers (sign-ins that ended at the first factor may not be evaluated by the policy).
 
 ## System-preferred authentication (Microsoft-managed default)
 
-Order: TAP > Passkey > External MFA > CBA > Authenticator notifications > TOTP > Telephony > QR > Password; applies to first factor and MFA. A passkey registered on one device changes what other devices are offered first. Without a local passkey, the user may get a cross-device QR sheet or must find "Sign in another way". CBA (#3 since 2026-03) fails immediately on devices without certs → same dead-end pattern.
+Order: TAP > Passkey > External MFA > CBA > Authenticator notifications > TOTP > Telephony > QR > Password; Microsoft-managed applies it to first factor and MFA ("Enabled" state: MFA only). Passkey selection considers device and browser: registering a passkey on one device doesn't mean every device is prompted for it; without a local passkey, the user may get a cross-device QR sheet or must find "Sign in another way". The passkey rank includes WHfB and macOS Platform SSO, but system-preferred offers those at first factor only (never as a mid-flow step-up) and never on another OS. CBA ranks above Authenticator notifications (Learn's table shows rank 4; a note on the same page says "third position" since 2026-03-18 — quote relative order) and fails immediately on devices without certs → same dead-end pattern.
 
 ## Hypothesis traps
 
@@ -76,4 +80,4 @@ Order: TAP > Passkey > External MFA > CBA > Authenticator notifications > TOTP >
 - Strength on All resources without TAP also governs security-info registration unless a separate "Register security information" user-action policy exists (preferred in Interrupt mode) → onboarding/recovery dead-ends.
 - After any method change: re-query AuditLogs for resulting state; don't trust UI or audit error text (`clientError` "A system error has occurred" while registration committed).
 
-Sources: Learn — concept-authentication-strengths, concept-authentication-strength-how-it-works, concept-system-preferred-authentication, how-to-mfa-number-match, how-to-enable-authenticator-passkey, howto-authentication-passwordless-phone.
+Sources: Learn — concept-authentication-strengths, concept-authentication-strength-how-it-works, concept-system-preferred-authentication, troubleshoot-authentication-strengths, concept-sms-voice-retirement-experience, how-to-mfa-number-match, how-to-enable-authenticator-passkey, howto-authentication-passwordless-phone (re-read 2026-11-25).
