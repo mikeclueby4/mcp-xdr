@@ -47,6 +47,14 @@ For `RegistryValueDeleted`/`RegistryValueSet`: current `RegistryKey` is always t
 - `InitiatingProcessSessionId` — Windows logon session ID; join with `DeviceLogonEvents` on `DeviceId + InitiatingProcessSessionId` to find the associated logon.
 - `InitiatingProcessSHA256` — often blank per official docs; prefer `InitiatingProcessSHA1`.
 
+## Coverage gaps — selective capture (observed 2026-12; no official Microsoft doc found stating the filter)
+
+Registry telemetry is a subset of all registry writes. Absence of rows is **not** evidence a setting is absent.
+- **Not captured:** `HKLM\SOFTWARE\Microsoft\PolicyManager\...` (Intune MDM CSP policy state, e.g. `current\device\UserRights`, `providers\<GUID>\default\device\...`). 0 rows over 4,099 events during a full Autopilot/Intune enrollment, and 0 fleet-wide over 7-30d. Verify intended Intune policy via Intune/Graph or on-device, not here.
+- **Captured (policy-related):** `HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Policy Manager`, `...\Windows Advanced Threat Protection`, `...\Windows\DataCollection`.
+- **Captured (cert delivery signal):** `HKLM\SOFTWARE\Microsoft\SystemCertificates\<Store>\Certificates\<thumbprint>` writes (stores `My`, `ROOT`, `AuthRoot`, ...) and `Cryptography\Providers\Trust\...`. `SystemCertificates\My` key creation by `omadmclient.exe` ~1 min after an Intune PKCS issuance = usable cert-install detection.
+- Cheap check for an unfamiliar key: `where RegistryKey has @"<fragment>" | summarize count()` over 7d, plus a positive control on a known-captured key (e.g. `SystemCertificates`) before concluding "not captured".
+
 ## Defender vs Sentinel
 
 Schema is identical between Defender and Sentinel for this table. No `dynamic` columns — all columns are `string`, `long`, `datetime`, or `bool`. No `parse_json()` needed.

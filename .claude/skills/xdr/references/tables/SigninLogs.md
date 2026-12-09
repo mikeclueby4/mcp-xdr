@@ -63,6 +63,19 @@ Same for `ConditionalAccessPolicies_dynamic/_string`. Querying `SigninLogs` alon
 
 `AppDisplayName` = app registration, not the client binary. Use `UserAgent` + `AuthenticationProtocol` (`ropc`, `deviceCode`, `none`, …). Example: `AppDisplayName "Jamf Connect"` + `ropc` + UA `Self Service+/…` = Jamf Self Service+ background password check → constant `50076` under MFA CA (noise; see `investigations/mfa-method-troubleshooting.md`). `50126` from it = local password out of sync.
 
+## `Windows Sign In` app (`38aa3b87-a06d-4817-b275-7a316988d93b`) — CA never applies
+
+Desktop logon/unlock on Entra-joined and hybrid-joined Windows devices (PRT acquisition); rows land in both `SigninLogs` and `AADNonInteractiveUserSignInLogs`. `ConditionalAccessStatus` is `notApplied` even in tenants with "All resources" CA policies (observed: ~48k rows/30 d, 0 exceptions).
+- **Docs** (Learn: sign-in log activity details, monitoring FAQ): "Conditional Access policies don't apply to Windows Sign-in or Windows Hello for Business. Conditional Access policies protect sign-in attempts to cloud resources, not the Windows sign-in process." Docs don't name this AppId or say whether it can be targeted in a policy (observed only: no CA evaluation).
+- Implication: CA-excluded or password-only accounts can still log on to a device; CA bites later, when apps request tokens. Don't read `notApplied` here as a CA gap.
+- Seen `ResultType`: `0`, `50126`, `50053`, `50055`, `50155` (device auth failed); non-interactive `220501`, `50173`, `70008`, `140000`. No guest rows (Learn device FAQ: guests can't sign in to Entra-joined devices).
+
+```kql
+union SigninLogs, AADNonInteractiveUserSignInLogs
+| where TimeGenerated > ago(7d) and AppId == "38aa3b87-a06d-4817-b275-7a316988d93b"
+| summarize count() by Type, ConditionalAccessStatus, UserType
+```
+
 ## ResultType — common codes
 
 `"0"` = success. Common failure codes: `50053` (account locked / malicious IP block), `50126` (wrong password), `50074` (MFA required), `50076` (MFA needed), `70044` (session expired), `70043` (refresh token invalid due to CA sign-in frequency — high-volume normal churn), `53003` (blocked by CA), `50097` (device authentication required — normal on unregistered devices), `70008` (expired refresh token/auth code), `50089` (flow token expired).
