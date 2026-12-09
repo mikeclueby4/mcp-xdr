@@ -1,6 +1,6 @@
 # AuditLogs
 
-Sentinel table (`run_sentinel_query`). Uses `TimeGenerated`. Covers Entra directory audit events: user/group/app/role changes, PIM activations, authentication validation, and service operations.
+Sentinel table (`run_sentinel_query`). Uses `TimeGenerated`. Covers Entra directory audit events: user/group/app/role changes, PIM activations, authentication validation, and service operations. Intune admin actions (wipe/locate/app/policy) are NOT here — see `IntuneAuditLogs`; Autopilot re-enrollment shows here as `Register device` (AdditionalDetails `Scenario: AutoPilot`).
 
 ---
 

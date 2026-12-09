@@ -239,6 +239,30 @@ Hunting a bare domain/string fragment with `contains` against a stringified blob
 
 ---
 
+#### **`run_hunting_query` (Graph API) rewrites ISO-looking string cells on output**
+
+The Graph `runHuntingQuery` response serializer parses **string** cells that look like ISO timestamps and re-renders them. Stored data is unchanged; server-side `where`/`==`/`startswith` see the real ISO string. Only the returned text is mutated. Applies equally to `get_schema` Defender sample rows (they are real rows, rendered through this path).
+
+| Path | `"2026-11-10T17:41:41.7641805"` (string) comes back as |
+|---|---|
+| `run_hunting_query` over Sentinel-origin tables (`SigninLogs`, `Intune*`, …) — even string literals in that query | `11/10/2026 17:41:41` (US format; fraction + offset dropped) |
+| `run_hunting_query` over XDR-native tables or `print` | `2026-11-10T17:41:41.7641805Z` (`Z` **appended** — UTC assumed) |
+| Real `datetime` column, or `todatetime(col)` | correct ISO |
+| Non-date prefix, e.g. `strcat("'", col)` | untouched |
+| `run_sentinel_query` | untouched |
+
+Seen on string-typed date columns such as `IntuneDevices.LastContact`/`CreatedDate`/`InGracePeriodUntil`. **Never copy a displayed value from this path into a follow-up `==` filter or a report**; project `todatetime(col)` or use `run_sentinel_query`. Two backends showing different formats for the same row is this artifact, not a data change over time. The opposite also exists: some tables **store** US-format text natively (e.g. `IntuneDeviceComplianceOrg.LastContact`), so check with `strcat("'", col)` via `run_sentinel_query` before blaming the API.
+
+Related, but a separate KQL behaviour: `parse_json()` converts ISO-looking strings *inside* JSON into `datetime` (`"5026-07-13"` → `5026-07-13T00:00:00.0000000Z`).
+
+---
+
+#### **Diagnostic-export snapshot tables include batch-summary rows**
+
+Daily-snapshot tables exported via Azure Monitor diagnostic settings (e.g. `IntuneDevices`) write one summary row per export batch next to the per-entity rows: `Result == "Completed"`, key columns (`DeviceId`, …) empty, `Stats.RecordCount` populated. Entity rows have `Result == "None"`. Filter `isnotempty(<key>)` before counting entities, or the counts are inflated.
+
+---
+
 ### General KQL hygiene
 
 **Time filter** — always include one; default to last 7 days. Sentinel/Log Analytics tables use `TimeGenerated`; Defender XDR tables use `Timestamp`. `get_schema()` shows which source a table comes from — if it has `Sentinel=yes`, use `TimeGenerated`.
