@@ -138,6 +138,8 @@ Some ActionTypes (e.g. `UserAccountModified`) contain `%%NNNN` Windows message c
 | `FirewallOutboundConnectionBlocked` | (blank in practice) |
 | `FirewallInboundConnectionToAppBlocked` | — |
 
+`Firewall*` ActionTypes stay empty unless Windows auditing for "Filtering Platform Connection" and "Packet Drop" (failure) is enabled ([docs](https://learn.microsoft.com/en-us/defender-endpoint/host-firewall-reporting)). They record blocked connections, not rule changes — for rule changes see the PowerShell section below.
+
 ### Account / group changes
 | ActionType | Key AdditionalFields |
 |---|---|
@@ -274,6 +276,13 @@ DeviceEvents
 | where Cmd has_any ("Invoke-Expression", "IEX", "DownloadString", "WebClient", "EncodedCommand", "bypass")
 | project Timestamp, DeviceName, AccountName, Cmd, InitiatingProcessCommandLine
 ```
+
+#### `PowerShellCommand` coverage and gotchas
+- One row per statement: interactive console input (incl. host plumbing like `prompt`, `PSConsoleHostReadLine`, profile/PSReadLine lines) and statements inside scripts. Script-internal rows may have blank `InitiatingProcess*` columns.
+- Backtick-continued commands are logged as the **first line only** — later parameters (e.g. `-Program`, `-LocalPort`) are missing.
+- Variables are not expanded (`$progPath` appears literally) — pair with the parent's `InitiatingProcessCommandLine`/script args.
+- Firewall-rule cmdlets (`New-/Set-/Remove-NetFirewallRule`) show up here; `DeviceProcessEvents` shows them only when on a process command line (`netsh advfirewall` is). Neither records the firewall "Allow" prompt click, `wf.msc`, or COM/MSI rule changes.
+- `has` matches whole terms: `Cmd has "NetFirewall"` returns 0 rows (not a term). Use full cmdlet names with `has_any ("New-NetFirewallRule", ...)`, or `contains`.
 
 ### USB drive mount with user
 ```kql

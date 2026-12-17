@@ -114,6 +114,8 @@ Observed in this tenant (as of 2026-04):
 | 4946 | Windows Firewall rule added | See `EventData` |
 | 4948 | Windows Firewall rule deleted | See `EventData` |
 
+4946/4947/4948 (MPSSVC Rule-Level Policy Change) are off by default and carry rule ID/name but no modifying user/process. Richer source: local channel `Microsoft-Windows-Windows Firewall With Advanced Security/Firewall` (on by default; Win11 2097 add/2099 modify/2052 delete, Win10 2004/2005/2006; has `ModifyingUser`, `ModifyingApplication`; `Action` 2=Block 3=Allow). User clicking "Allow" on the firewall prompt = 2097 `TCP/UDP Query User{…}<exe>` **Block** by `svchost.exe` (mpssvc), then **2099** → Allow by `dllhost.exe` as the user — watching only "new Allow rule" misses it. Via AMA DCR it lands in `WindowsEvent`, not `SecurityEvent`.
+
 Common EventIDs absent in this tenant (not configured in audit policy, or domain-only):
 `4720` (user created), `4722-4726` (account management), `4728`/`4732`/`4756` (group membership), `4740` (account lockout), `4776` (NTLM validation) — these appear on AD domain controllers, not member servers.
 

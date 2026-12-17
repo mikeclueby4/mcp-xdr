@@ -72,6 +72,8 @@ These diverge from standard ADX/KQL and will silently produce parse errors or wr
 
 #### **Reserved type names can't be `let` variable names** — `real`, `int`, `long`, `string`, `bool`, `datetime`, `dynamic`, `guid`, `decimal`, `timespan` are KQL scalar type names. `let real = …;` fails with the unhelpful *"The incomplete fragment is unexpected"* error, which doesn't point at the name. Use descriptive names (`genuineIds`, `baselineIps`).
 
+#### **`has` matches whole terms, not prefixes** — `has "NetFirewall"` returns 0 rows for `New-NetFirewallRule` (terms: `New`, `NetFirewallRule`). Silent zero → false "not logged" conclusions. Use the full token (`has_any ("New-NetFirewallRule", …)`) or `contains`/`hasprefix`.
+
 #### **No ternary operator** — `condition ? a : b` is not supported. Use `iff()`:
 ```kql
 // WRONG — parse error
